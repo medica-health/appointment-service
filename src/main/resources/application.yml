@@ -1,0 +1,94 @@
+server:
+  port: ${PORT:8084}
+
+spring:
+  application:
+    name: appointment-service
+  profiles:
+    active: ${APP_ENV:development}
+
+  # PostgreSQL (+ PostGIS). This service owns the `appointments` schema and never reads another
+  # service's schema (SRS 2.5): other data comes from the owner's /api/internal/** endpoints.
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/cdac_db}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:postgres}
+
+  # Flyway creates and migrates `appointments` (src/main/resources/db/migration).
+  flyway:
+    enabled: true
+    schemas: appointments
+    default-schema: appointments
+    locations: classpath:db/migration
+
+  jpa:
+    hibernate:
+      # Schema changes go through Flyway; Hibernate only checks the mapping (NFR-MNT-2).
+      ddl-auto: ${JPA_DDL_AUTO:validate}
+    open-in-view: false
+    properties:
+      hibernate:
+        default_schema: appointments
+        format_sql: true
+        # Store and read timestamptz in UTC regardless of the JVM/host zone.
+        jdbc:
+          time_zone: UTC
+          batch_size: 50
+        order_inserts: true
+        order_updates: true
+
+  # Redis 7.4, single node (the hold Lua scripts touch keys outside KEYS). Advisory only.
+  data:
+    redis:
+      url: ${REDIS_URL:redis://localhost:6379/0}
+
+  # Medical records: PDF, PNG or JPEG up to 10 MB (FR-REC-1).
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
+
+app:
+  # Verifies auth-service's access tokens: HS256, same JWT_SECRET (>= 32 chars) in every service.
+  jwt:
+    secret: ${JWT_SECRET:}
+    issuer: ${JWT_ISSUER:cdac-auth}
+    audience: ${JWT_AUDIENCE:cdac-api}
+
+  # Shared secret for service-to-service calls (/api/internal/**), sent as X-Api-Key.
+  # Empty -> this service's internal endpoints answer 503 (disabled).
+  internal:
+    api-key: ${API_KEY:}
+
+  # Neighbour services (internal API, X-Api-Key)
+  services:
+    auth-url: ${AUTH_SERVICE_URL:http://localhost:8081}
+    user-url: ${USER_SERVICE_URL:http://localhost:8082}
+    clinic-doctor-url: ${CLINIC_DOCTOR_SERVICE_URL:http://localhost:8083}
+    notification-url: ${NOTIFICATION_SERVICE_URL:http://localhost:8085}
+
+  slots:
+    # Slot hold TTL in seconds (default 300, allowed 30-900).
+    hold-ttl-seconds: ${SLOT_HOLD_TTL_SECONDS:300}
+    # Free-slot cache TTL; only used here to bump/expire the cache version keys.
+    cache-ttl-seconds: ${SLOT_CACHE_TTL_SECONDS:60}
+
+  booking:
+    # Patients may cancel or reschedule only up to this long before the start (FR-APT-6).
+    patient-change-cutoff: 2h
+    # Check-in opens this long before the start (FR-APT-7).
+    check-in-window: 60m
+
+  records:
+    max-size-bytes: 10485760
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
